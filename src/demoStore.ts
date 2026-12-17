@@ -1,0 +1,10 @@
+import type { MissionId } from './missions';
+export type RunStatus = 'queued'|'waking'|'running'|'done'|'error';
+export type Run = {id:string; missionId:MissionId; status:RunStatus; stdout:string; stderr:string; exitCode:number|null; durationMs:number|null; executor:'mock'|'instabox'; createdAt:number; params?:{code?:string;url?:string}};
+const listeners = new Set<()=>void>();
+let runs: Run[] = [];
+export function subscribe(fn:()=>void) { listeners.add(fn); return ()=>listeners.delete(fn); }
+export function getRuns() { return runs; }
+export function startMockRun(missionId:MissionId, params?:Run['params']) { const id=crypto.randomUUID(); const started=Date.now(); const run:Run={id,missionId,status:'queued',stdout:'',stderr:'',exitCode:null,durationMs:null,executor:'mock',createdAt:started,params}; runs=[run,...runs].slice(0,30); listeners.forEach(f=>f()); setTimeout(()=>patch(id,{status:'running'}),420); setTimeout(()=>{ const {mockOutput}=requireMission(); const out=mockOutput(missionId,params); patch(id,{status:'done',stdout:out.stdout,stderr:out.stderr,exitCode:0,durationMs:Date.now()-started}); },1000); return id; }
+function patch(id:string, change:Partial<Run>) { runs=runs.map(r=>r.id===id?{...r,...change}:r); listeners.forEach(f=>f()); }
+function requireMission(){ return {mockOutput: (id:MissionId,p?:Run['params'])=> { if(id==='system') return {stdout:'breakroom@builder-1\n────────────────────\nOS        Linux 6.8.0 x86_64\nCPU       4 vCPU · AMD EPYC\nMEMORY    7.8 GiB / 16 GiB\nUPTIME    3 days, 04:12:08',stderr:''}; if(id==='python') return {stdout:`Python 3.12.3\n────────────────────\n${/print\s*\(\s*["']/ .test(p?.code||'')?'hello from the playground':'script completed'}\nexit: 0`,stderr:''}; if(id==='url') return {stdout:`HTTP/2 200\ncontent-type: text/html; charset=UTF-8\ncache-control: max-age=3600\nserver: example\nurl: ${p?.url||'https://example.com'}`,stderr:''}; return {stdout:'benchmark: sha256 loop\n────────────────────\niterations   100,000\nwall time    42.18 ms\nthroughput   2.37 M ops/s',stderr:''}; }}; }
